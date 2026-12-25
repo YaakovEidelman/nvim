@@ -12,11 +12,35 @@ return {
     "mason-org/mason-lspconfig.nvim",
     opts = {
       automatic_enable = false,
-      ensure_installed = vim.tbl_keys(require("lsp.servers")),
     },
     dependencies = {
       "mason-org/mason.nvim",
       "neovim/nvim-lspconfig",
+    },
+  },
+  {
+    -- Installs every Mason package this config depends on (LSPs, debuggers, formatters).
+    -- When you add a tool to dap.lua / conform.lua / roslyn.lua, add it here too.
+    "WhoIsSethDaniel/mason-tool-installer.nvim",
+    dependencies = { "mason-org/mason.nvim", "mason-org/mason-lspconfig.nvim" },
+    opts = {
+      ensure_installed = vim.list_extend(vim.tbl_keys(require("lsp.servers")), {
+        -- debuggers (dap.lua)
+        "debugpy",
+        "netcoredbg",
+        "codelldb",
+        -- C# LSP (roslyn.lua)
+        "roslyn",
+        -- formatters (conform.lua)
+        "stylua",
+        "black",
+        "ruff",
+        "prettier",
+        "shfmt",
+        "clang-format",
+        "csharpier",
+      }),
+      run_on_start = true,
     },
   },
 }
