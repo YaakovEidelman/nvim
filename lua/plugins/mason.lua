@@ -29,6 +29,7 @@ return {
         "debugpy",
         "netcoredbg",
         "codelldb",
+        "delve", -- Go (nvim-dap-go)
         -- C# LSP (roslyn.lua)
         "roslyn",
         -- formatters (conform.lua)
@@ -39,6 +40,10 @@ return {
         "shfmt",
         "clang-format",
         "csharpier",
+        "goimports",
+        "gofumpt",
+        -- test runner output for neotest-golang
+        "gotestsum",
       }),
       run_on_start = true,
     },

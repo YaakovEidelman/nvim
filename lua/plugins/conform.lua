@@ -35,6 +35,7 @@ return {
         cpp = { "clang_format" },
         cs = { "csharpier" },
         rust = { "rustfmt" },
+        go = { "goimports", "gofumpt" },
       },
     })
   end,

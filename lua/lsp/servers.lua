@@ -48,4 +48,28 @@ return {
     },
   },
   postgres_lsp = {},
+  gopls = {
+    settings = {
+      gopls = {
+        gofumpt = true, -- same style conform applies on <M-F>
+        staticcheck = true, -- VS Code Go's default linter, built into gopls
+        completeUnimported = true,
+        usePlaceholders = false,
+        analyses = {
+          nilness = true,
+          unusedparams = true,
+          unusedwrite = true,
+          useany = true,
+        },
+        hints = {
+          assignVariableTypes = true,
+          compositeLiteralFields = true,
+          constantValues = true,
+          functionTypeParameters = true,
+          parameterNames = true,
+          rangeVariableTypes = true,
+        },
+      },
+    },
+  },
 }

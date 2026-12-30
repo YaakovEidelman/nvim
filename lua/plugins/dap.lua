@@ -1,6 +1,14 @@
 return {
   {
     "stevearc/overseer.nvim",
+    lazy = false, -- nvim-dap's config calls enable_dap(); keys below would otherwise make it lazy
+    keys = {
+      -- Ctrl+F5 = run without debugging, as in VS Code (terminals send it as F29).
+      { "<C-F5>", "<cmd>OverseerRun<cr>", desc = "Task: run (no debugger)" },
+      { "<F29>", "<cmd>OverseerRun<cr>", desc = "Task: run (no debugger)" },
+      { "<leader>or", "<cmd>OverseerRun<cr>", desc = "Task: run" },
+      { "<leader>ot", "<cmd>OverseerToggle<cr>", desc = "Task: toggle list" },
+    },
     config = function()
       require("overseer").setup({
         -- log_level = "INFO",
@@ -10,8 +18,24 @@ return {
   },
   {
     "mfussenegger/nvim-dap",
-    cmd = { "DapNew", "DapEval", "DapShowLog", "DapClearBreakpoints" },
+    cmd = { "DapNew", "DapEval", "DapShowLog", "DapClearBreakpoints", "DapLaunchJson" },
     keys = {
+      -- VS Code keys. Terminals send Shift+F5 / Shift+F11 as F17 / F23, so map both.
+      { "<F5>", "<cmd>DapContinue<cr>", desc = "Debug: start/continue" },
+      { "<S-F5>", "<cmd>DapTerminate<cr>", desc = "Debug: stop" },
+      { "<F17>", "<cmd>DapTerminate<cr>", desc = "Debug: stop" },
+      {
+        "<F9>",
+        function()
+          require("persistent-breakpoints.api").toggle_breakpoint()
+        end,
+        desc = "Debug: toggle breakpoint",
+      },
+      { "<F10>", "<cmd>DapStepOver<cr>", desc = "Debug: step over" },
+      { "<F11>", "<cmd>DapStepInto<cr>", desc = "Debug: step into" },
+      { "<S-F11>", "<cmd>DapStepOut<cr>", desc = "Debug: step out" },
+      { "<F23>", "<cmd>DapStepOut<cr>", desc = "Debug: step out" },
+      { "<leader>dj", "<cmd>DapLaunchJson<cr>", desc = "Debug: create/extend .vscode/launch.json" },
       { "<leader>dc", "<cmd>DapContinue<cr>", desc = "Debug: start/continue" },
       {
         "<leader>da",
@@ -157,6 +181,17 @@ return {
         texthl = "DapStopped",
         linehl = "DapStoppedLine",
       })
+
+      -- Debug picker entries that need no launch.json (C# projects + launch profiles), and a
+      -- "Create .vscode/launch.json" entry while none exists. Go entries come from nvim-dap-go.
+      require("utils.dotnet").setup()
+      require("utils.launch_json").setup()
+
+      -- Open the debug UI when a session starts, like VS Code's Run and Debug view.
+      -- It stays open afterwards so a crash's output is still readable; <leader>dt closes it.
+      dap.listeners.after.event_initialized["dapui_autoopen"] = function()
+        require("dapui").open()
+      end
 
       require("overseer").enable_dap()
     end,
