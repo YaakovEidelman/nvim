@@ -58,6 +58,10 @@ return {
       minidiff.setup({
         view = {
           signs = { add = "▎", change = "▎", delete = "▎" },
+          -- The sign column is one sign wide. mini.diff defaults to priority 199, which hid
+          -- breakpoints (nvim-dap uses 21) on every line with uncommitted changes. Keep git bars
+          -- below breakpoints and diagnostics (10).
+          priority = 5,
         },
       })
 

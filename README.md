@@ -10,11 +10,53 @@ There are scripts in `scripts/` that run these installs for you — `windows.ps1
 `-Optional` / `--optional` to get the extras too. Other distros: read the Linux
 list and use your own package manager.
 
-"Required" means a first boot needs it. The eight LSP servers in
-`lua/lsp/servers.lua` install themselves on first start whether you want them or
-not, and four of those are npm packages, so node is not optional. Nothing
-auto-installed needs python or dotnet — those are only for the manual
-`:MasonInstall` line, so they live under optional.
+Start `nvim` and it sets itself up: lazy.nvim installs the plugins (pinned by
+`lazy-lock.json`), Mason installs the language servers, debuggers, formatters and
+test tools, and treesitter downloads a language's parser the first time you open
+one of its files. Nothing to run by hand.
+
+Mason only installs a language's tools once that language's toolchain is on the
+machine (Go tools are built with `go`, csharpier is a dotnet tool, and so on), so
+a machine without, say, .NET starts cleanly and simply has no C# support. Install
+the toolchain later and the next `nvim` start fetches the rest. The list lives in
+`lua/plugins/mason.lua`.
+
+"Required" below means the editor itself needs it. Each language toolchain is
+only needed for that language.
+
+## Languages
+
+Go, C#, Rust, C/C++, Python and TypeScript/JavaScript all get the same set:
+
+| | |
+|---|---|
+| Errors and completion | LSP: gopls, roslyn, rust-analyzer (via rustaceanvim), clangd, pyright, ts_ls |
+| Format (`<M-F>`) | gofumpt+goimports, csharpier, rustfmt, clang-format, black+ruff, prettier |
+| Debug | delve, netcoredbg, codelldb (Rust and C/C++), debugpy, js-debug |
+| Tests | neotest: neotest-golang, neotest-vstest, rustaceanvim, neotest-ctest (CMake/CTest), neotest-python (pytest), neotest-jest / neotest-vitest |
+| Run without debugging | Overseer tasks: dotnet run/watch, go run, cargo, cmake, npm scripts, python file |
+
+No `.vscode/launch.json` is needed. `<leader>dc` / `F5` lists what can be
+debugged right here: the test under the cursor when in a test file, the
+project's programs (C# projects and their `launchSettings.json` profiles, Rust
+binaries, CMake executables, npm scripts, the current file...), plus any
+`launch.json` entries. `<leader>dj` (`:DapLaunchJson`) writes a VS Code-style
+`launch.json` (and `tasks.json`) if you want one to edit.
+
+| Key | |
+|---|---|
+| `<leader>dc` / `F5` | start debugging (programs and tests) / continue |
+| `<leader>bp` / `F9` | toggle breakpoint |
+| `F10` / `F11` / `Shift+F11` | step over / into / out |
+| `<leader>dq` / `Shift+F5` | stop |
+| `K` | while debugging: value of the variable under the cursor; otherwise docs |
+| mouse | while debugging: rest the pointer on a variable to see its value |
+| `<leader>dT` / `<leader>rd` | debug the test under the cursor |
+| `<leader>rt` / `rf` / `ra` / `rl` | run test under cursor / file / all / last |
+| `<leader>rs` / `ro` / `]t` `[t` | test explorer / test output / next, previous failure |
+| `Ctrl+F5` / `<leader>or` | run a task without the debugger |
+| `gra` / `grn` / `gl` / `<leader>fd` | code actions / rename / error on this line / all errors |
+| `Alt+n` / `Alt+p` (insert) | next / previous overload in the parameter popup |
 
 ## Windows
 
@@ -28,11 +70,12 @@ auto-installed needs python or dotnet — those are only for the manual
 - `curl`, `tar`, PowerShell 5.1 — already in Windows 10/11, nothing to do
 - tree-sitter CLI — no good winget package, get it from Mason: `:MasonInstall tree-sitter-cli`
 
-Optional:
+Language toolchains (each only for its language):
 
-- Python 3 — only for black, ruff and debugpy — `winget install Python.Python.3.13`
-- .NET SDK — only for Roslyn (C#) and csharpier — `winget install Microsoft.DotNet.SDK.9`
-- Rust toolchain — only for `rustfmt` — `winget install Rustlang.Rustup`
+- Python 3 — Python, plus black, ruff, debugpy and clang-format — `winget install Python.Python.3.13`
+- .NET SDK — C# — `winget install Microsoft.DotNet.SDK.10`
+- Go — `winget install GoLang.Go`
+- Rust — `winget install Rustlang.Rustup`, then `rustup default stable`
 - `fd` — faster Telescope `find_files` — `winget install sharkdp.fd`
 - VS Code — `<leader>gd` opens the cwd in it — `winget install Microsoft.VisualStudioCode`
 
@@ -55,33 +98,27 @@ sudo pacman -S --needed neovim git gcc make cmake nodejs npm ripgrep unzip \
 - `wl-clipboard` is for Wayland — use `xclip` on X11. `clipboard = "unnamedplus"`
   in `lua/options.lua` silently does nothing without one of them.
 
-Optional:
+Language toolchains (each only for its language; `scripts/arch.sh --optional`
+installs them all). mise works just as well for go, dotnet, node and rust:
 
-- `python` and `python-pip` — only for black, ruff and debugpy
-- `dotnet-sdk` — only for Roslyn (C#) and csharpier
-- `rustup` — only for `rustfmt`
+- `python` and `python-pip` — Python, plus black, ruff, debugpy and clang-format
+- .NET SDK — C#. Use Microsoft's build: `mise use -g dotnet@latest`, or the AUR
+  package `dotnet-sdk-bin`. **Not** pacman's `dotnet-sdk`: it is built from source and
+  netcoredbg cannot debug on it (the session ends right after it starts; building,
+  tests and the language server still work).
+- `go` — Go
+- `rustup`, then `rustup default stable` — Rust (cargo, rustfmt, clippy)
+- `gcc` and `cmake` from the required list already cover C/C++
 - `fd` — faster Telescope `find_files`
 - `postgresql` / `mariadb-clients` — dadbod DBUI needs the client CLI of whatever
   database you connect to
 
-## Mason packages
-
-LSP servers install themselves on first start, from the list in `lua/lsp/servers.lua`:
-ts_ls, pyright, lua_ls, clangd, rust_analyzer, html, cssls, postgres_lsp.
-
-Everything else is manual. Formatters, debug adapters and the C# server:
-
-```
-:MasonInstall stylua prettier black ruff clang-format shfmt csharpier debugpy codelldb netcoredbg roslyn tree-sitter-cli
-```
-
 ## First boot
 
-1. Clone this repo into the config path above.
-2. Start `nvim` — lazy.nvim bootstraps itself and installs plugins.
-3. `:Lazy restore` to pin everything to the committed `lazy-lock.json`.
-4. Run the `:MasonInstall` line above.
-5. `:checkhealth` and fix anything red.
+1. Install the required packages, and the toolchains for the languages you use.
+2. Clone this repo into the config path above.
+3. Start `nvim` and wait for Mason to finish (`:Mason` shows progress).
+4. `:checkhealth` if something looks off.
 
 ## Troubleshooting
 

@@ -48,14 +48,15 @@ if ($Optional) {
     Write-Host ""
     Write-Host "optional extras" -ForegroundColor Cyan
     Install-Dep -Name "Python 3" -Probe "python" -Id "Python.Python.3.13"
-    Install-Dep -Name ".NET SDK" -Probe "dotnet" -Id "Microsoft.DotNet.SDK.9"
+    Install-Dep -Name ".NET SDK" -Probe "dotnet" -Id "Microsoft.DotNet.SDK.10"
+    Install-Dep -Name "Go"       -Probe "go"     -Id "GoLang.Go"
     Install-Dep -Name "rustup"   -Probe "rustup" -Id "Rustlang.Rustup"
     Install-Dep -Name "fd"       -Probe "fd"     -Id "sharkdp.fd"
     Install-Dep -Name "VS Code"  -Probe "code"   -Id "Microsoft.VisualStudioCode"
 }
 else {
     Write-Host ""
-    Write-Host "skipped optional extras (Python, .NET SDK, rustup, fd, VS Code)." -ForegroundColor DarkGray
+    Write-Host "skipped the language toolchains (Python, .NET SDK, Go, rustup), fd and VS Code." -ForegroundColor DarkGray
     Write-Host "re-run with -Optional to install them."  -ForegroundColor DarkGray
 }
 

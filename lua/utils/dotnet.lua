@@ -170,7 +170,10 @@ local function get_properties(project, props, extra)
   end
   local out = system(cmd, { cwd = project.dir })
   if out.code ~= 0 then
-    notify("msbuild could not read " .. project.name .. ":\n" .. (out.stdout or "") .. (out.stderr or ""), vim.log.levels.ERROR)
+    notify(
+      "msbuild could not read " .. project.name .. ":\n" .. (out.stdout or "") .. (out.stderr or ""),
+      vim.log.levels.ERROR
+    )
     return nil
   end
   -- msbuild prints a bare value for one -getProperty, and JSON only for several.
@@ -242,7 +245,10 @@ function M.prepare(project)
   local out = get_properties(project, { "TargetPath" }, msbuild_extra)
   local program = out and out.TargetPath or ""
   if program == "" or vim.fn.filereadable(program) == 0 then
-    notify("Built " .. project.name .. " but could not find its output (" .. program .. ")", vim.log.levels.ERROR)
+    notify(
+      "Built " .. project.name .. " but could not find its output (" .. program .. ")",
+      vim.log.levels.ERROR
+    )
     return nil
   end
   return extra, program

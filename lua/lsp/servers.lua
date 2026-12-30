@@ -32,7 +32,7 @@ return {
   },
   lua_ls = {},
   clangd = {},
-  rust_analyzer = {},
+  -- rust_analyzer: started by rustaceanvim (plugins/lang-extras.lua), not here.
   html = {
     init_options = {
       provideFormatter = false, -- defer to prettier

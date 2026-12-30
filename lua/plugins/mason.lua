@@ -19,33 +19,49 @@ return {
     },
   },
   {
-    -- Installs every Mason package this config depends on (LSPs, debuggers, formatters).
-    -- When you add a tool to dap.lua / conform.lua / roslyn.lua, add it here too.
+    -- Installs every Mason package this config uses, on startup, for each language whose
+    -- toolchain is on this machine. Packages that need a toolchain to build (Go tools are
+    -- `go install`ed, csharpier is a dotnet tool, Python ones are pip packages) are skipped
+    -- until that toolchain exists, so a new machine never errors; install Go later and the next
+    -- nvim start fetches the Go tools. When you add a tool to dap.lua / conform.lua, add it here.
     "WhoIsSethDaniel/mason-tool-installer.nvim",
     dependencies = { "mason-org/mason.nvim", "mason-org/mason-lspconfig.nvim" },
-    opts = {
-      ensure_installed = vim.list_extend(vim.tbl_keys(require("lsp.servers")), {
-        -- debuggers (dap.lua)
-        "debugpy",
-        "netcoredbg",
-        "codelldb",
-        "delve", -- Go (nvim-dap-go)
-        -- C# LSP (roslyn.lua)
-        "roslyn",
-        -- formatters (conform.lua)
+    opts = function()
+      local has = function(bin)
+        return vim.fn.executable(bin) == 1
+      end
+      local servers = vim.tbl_keys(require("lsp.servers"))
+      local tools = {
         "stylua",
-        "black",
-        "ruff",
-        "prettier",
         "shfmt",
-        "clang-format",
-        "csharpier",
-        "goimports",
-        "gofumpt",
-        -- test runner output for neotest-golang
-        "gotestsum",
-      }),
-      run_on_start = true,
-    },
+      }
+      local by_toolchain = {
+        -- node: ts_ls, pyright, html, cssls are npm packages, as are prettier and js-debug
+        { has("npm"), { "prettier", "js-debug-adapter" } },
+        { has("python3") or has("python"), { "debugpy", "black", "ruff", "clang-format" } },
+        { has("go"), { "delve", "goimports", "gofumpt", "gotestsum" } },
+        { has("dotnet"), { "roslyn", "netcoredbg", "csharpier" } },
+        { has("cargo"), { "rust-analyzer" } },
+        { has("cc") or has("gcc") or has("clang"), { "codelldb" } },
+      }
+      for _, group in ipairs(by_toolchain) do
+        if group[1] then
+          vim.list_extend(tools, group[2])
+        end
+      end
+      local need = {
+        ts_ls = "npm",
+        pyright = "npm",
+        html = "npm",
+        cssls = "npm",
+        gopls = "go",
+      }
+      for _, server in ipairs(servers) do
+        if not need[server] or has(need[server]) then
+          table.insert(tools, server)
+        end
+      end
+      return { ensure_installed = tools, run_on_start = true }
+    end,
   },
 }

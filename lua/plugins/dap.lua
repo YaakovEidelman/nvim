@@ -18,10 +18,17 @@ return {
   },
   {
     "mfussenegger/nvim-dap",
+    dependencies = { "theHamsta/nvim-dap-virtual-text", "mfussenegger/nvim-dap-python" },
     cmd = { "DapNew", "DapEval", "DapShowLog", "DapClearBreakpoints", "DapLaunchJson" },
     keys = {
       -- VS Code keys. Terminals send Shift+F5 / Shift+F11 as F17 / F23, so map both.
-      { "<F5>", "<cmd>DapContinue<cr>", desc = "Debug: start/continue" },
+      {
+        "<F5>",
+        function()
+          require("utils.debug_menu").start()
+        end,
+        desc = "Debug: start/continue",
+      },
       { "<S-F5>", "<cmd>DapTerminate<cr>", desc = "Debug: stop" },
       { "<F17>", "<cmd>DapTerminate<cr>", desc = "Debug: stop" },
       {
@@ -36,7 +43,13 @@ return {
       { "<S-F11>", "<cmd>DapStepOut<cr>", desc = "Debug: step out" },
       { "<F23>", "<cmd>DapStepOut<cr>", desc = "Debug: step out" },
       { "<leader>dj", "<cmd>DapLaunchJson<cr>", desc = "Debug: create/extend .vscode/launch.json" },
-      { "<leader>dc", "<cmd>DapContinue<cr>", desc = "Debug: start/continue" },
+      {
+        "<leader>dc",
+        function()
+          require("utils.debug_menu").start()
+        end,
+        desc = "Debug: start (programs and tests) / continue",
+      },
       {
         "<leader>da",
         function()
@@ -99,74 +112,95 @@ return {
       local os_utils = require("utils.os")
       local mason = require("utils.mason")
 
-      local debugpy_python =
-        mason.resolve_bin("debugpy", "venv/Scripts/python.exe", "venv/bin/python")
-      local netcoredbg_bin =
-        mason.resolve_bin("netcoredbg", "netcoredbg/netcoredbg.exe", "netcoredbg")
-      local codelldb_bin = mason.resolve_bin(
+      -- Adapters resolve their Mason binary when a session starts, so a missing debugger only
+      -- warns when you try to use it (Mason installs them on startup; see plugins/mason.lua).
+      local function lazy_adapter(pkg, win_rel, unix_rel, build)
+        return function(cb, config)
+          local bin = mason.resolve_bin(pkg, win_rel, unix_rel)
+          if bin then
+            cb(build(bin, config))
+          end
+        end
+      end
+
+      -- Python: nvim-dap-python registers the adapter and its configurations (current file,
+      -- with arguments, attach, test method/class) and picks the project's .venv / $VIRTUAL_ENV.
+      local debugpy_python = mason.find_bin("debugpy", "venv/Scripts/python.exe", "venv/bin/python")
+      require("dap-python").setup(debugpy_python or (os_utils.is_windows and "python" or "python3"))
+      require("dap-python").test_runner = "pytest"
+      local python_names = {
+        ["file"] = "Python: Current file",
+        ["file:args"] = "Python: Current file with arguments",
+        ["attach"] = "Python: Attach (host:port)",
+        ["file:doctest"] = "Python: Doctests in current file",
+      }
+      for _, config in ipairs(dap.configurations.python or {}) do
+        config.name = python_names[config.name] or config.name
+      end
+
+      local netcoredbg = lazy_adapter(
+        "netcoredbg",
+        "netcoredbg/netcoredbg.exe",
+        "netcoredbg",
+        function(bin)
+          return {
+            type = "executable",
+            command = bin,
+            args = { "--interpreter=vscode" },
+            options = { detached = false },
+          }
+        end
+      )
+      dap.adapters.coreclr = netcoredbg
+      dap.adapters.netcoredbg = netcoredbg
+
+      -- C, C++ and Rust (rustaceanvim finds this one through Mason by itself).
+      local codelldb = lazy_adapter(
         "codelldb",
         "extension/adapter/codelldb.exe",
-        "extension/adapter/codelldb"
+        "extension/adapter/codelldb",
+        function(bin)
+          return {
+            type = "server",
+            port = "${port}",
+            executable = { command = bin, args = { "--port", "${port}" } },
+          }
+        end
       )
+      dap.adapters.codelldb = codelldb
+      dap.adapters.lldb = codelldb -- CodeLLDB's type name in VS Code launch.json files
+      require("dap.ext.vscode").type_to_filetypes["lldb"] = { "c", "cpp", "rust" }
+      -- VS Code's CodeLLDB defaults to "simple" expressions (variable names and member paths in
+      -- any language; prefix /nat for native C/C++). The bare adapter defaults to native
+      -- C++ evaluation, which fails on Rust: hovering `sum` in Rust errored.
+      dap.listeners.on_config["user.codelldb_expressions"] = function(config)
+        if (config.type == "codelldb" or config.type == "lldb") and config.expressions == nil then
+          config = vim.deepcopy(config)
+          config.expressions = "simple"
+        end
+        return config
+      end
 
-      dap.adapters.python = {
-        type = "executable",
-        command = debugpy_python,
-        args = { "-m", "debugpy.adapter" },
-        enrich_config = function(config, on_config)
-          if not config.pythonPath then
-            local venv_python
-            if os_utils.is_windows then
-              venv_python = vim.fn.getcwd() .. "/.venv/Scripts/python.exe"
-            else
-              venv_python = vim.fn.getcwd() .. "/.venv/bin/python"
-            end
-            if vim.fn.executable(venv_python) == 1 then
-              config = vim.tbl_extend("force", config, { pythonPath = venv_python })
-            end
-          end
-          on_config(config)
-        end,
-      }
-      dap.adapters.debugpy = dap.adapters.python
+      require("utils.node").setup_adapters(dap, mason)
 
-      local csharp_common = {
-        type = "executable",
-        command = netcoredbg_bin,
-        args = { "--interpreter=vscode" },
-        options = {
-          detached = false,
-        },
-      }
-      dap.adapters.coreclr = csharp_common
-      dap.adapters.netcoredbg = csharp_common
+      -- Debug menu entries that need no launch.json (see each module's header).
+      require("utils.dotnet").setup()
+      require("utils.cfamily").setup()
+      require("utils.node").setup()
+      require("utils.launch_json").setup()
 
-      dap.adapters.codelldb = {
-        type = "server",
-        port = "${port}",
-        executable = {
-          command = codelldb_bin,
-          args = { "--port", "${port}" },
-        },
-      }
-
-      -- This is just for reference when creating launch.json files
-      -- dap.configurations.c = {
-      -- 	{
-      -- 		name = "Launch",
-      -- 		type = "codelldb",
-      -- 		request = "launch",
-      -- 		program = function()
-      -- 			local path = vim.fn.input("Executable: ", vim.fn.getcwd() .. "/", "file")
-      -- 			return path:gsub("\\", "/")
-      -- 		end,
-      -- 		cwd = vim.fn.getcwd,
-      -- 		stopOnEntry = false,
-      -- 	},
-      -- }
+      -- Variable values at the end of each line while stopped, like VS Code's inline values.
+      require("nvim-dap-virtual-text").setup({
+        virt_text_pos = "eol",
+        highlight_changed_variables = true,
+        all_frames = false,
+      })
+      -- K and mouse hover show values while debugging.
+      require("utils.debug_hover").setup()
 
       require("utils.highlights").persist("dap", {
         DapBreakpointColor = { fg = "#FF0000" },
+        DapLogPointColor = { fg = "#61AFEF" },
         DapStopped = { fg = "#ffe032" },
         DapStoppedLine = { bg = "#3c3800" },
       })
@@ -176,16 +210,17 @@ return {
         texthl = "DapBreakpointColor",
       })
 
+      vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DapBreakpointColor" })
+      vim.fn.sign_define("DapLogPoint", { text = "◉", texthl = "DapLogPointColor" })
+      -- The adapter could not place it (no code on that line, or the file is not part of the
+      -- program being debugged). Shown hollow so it does not look like a working breakpoint.
+      vim.fn.sign_define("DapBreakpointRejected", { text = "○", texthl = "DapBreakpointColor" })
+
       vim.fn.sign_define("DapStopped", {
         text = "▶",
         texthl = "DapStopped",
         linehl = "DapStoppedLine",
       })
-
-      -- Debug picker entries that need no launch.json (C# projects + launch profiles), and a
-      -- "Create .vscode/launch.json" entry while none exists. Go entries come from nvim-dap-go.
-      require("utils.dotnet").setup()
-      require("utils.launch_json").setup()
 
       -- Open the debug UI when a session starts, like VS Code's Run and Debug view.
       -- It stays open afterwards so a crash's output is still readable; <leader>dt closes it.
