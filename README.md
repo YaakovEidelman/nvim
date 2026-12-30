@@ -6,7 +6,7 @@ this repo, start `nvim`.
 Clone to `%LOCALAPPDATA%\nvim` on Windows, `~/.config/nvim` on Linux.
 
 There are scripts in `scripts/` that run these installs for you — `windows.ps1`
-(winget) and `arch.sh` (pacman). Both install the required list only; pass
+(winget), `arch.sh` (pacman) and `ubuntu.sh` (apt). Each installs the required list only; pass
 `-Optional` / `--optional` to get the extras too. Other distros: read the Linux
 list and use your own package manager.
 
@@ -21,6 +21,12 @@ a machine without, say, .NET starts cleanly and simply has no C# support. Instal
 the toolchain later and the next `nvim` start fetches the rest. The list lives in
 `lua/plugins/mason.lua`.
 
+Anything Mason can't install (system packages, language toolchains) nvim tells you
+about: if an editor essential is missing, the `:Tools` window opens at startup with
+the install command for your OS (Arch, Ubuntu/Debian, Fedora, macOS, Windows) already
+copied to the clipboard. A missing language toolchain is mentioned the first time you
+open a file of that language. Run `:Tools` any time to see what's there and what isn't.
+
 "Required" below means the editor itself needs it. Each language toolchain is
 only needed for that language.
 
@@ -30,7 +36,7 @@ Go, C#, Rust, C/C++, Python and TypeScript/JavaScript all get the same set:
 
 | | |
 |---|---|
-| Errors and completion | LSP: gopls, roslyn, rust-analyzer (via rustaceanvim), clangd, pyright, ts_ls |
+| Errors and completion | LSP: gopls, roslyn, rust-analyzer (via rustaceanvim), clangd, pyright, tsc (TypeScript 7+) or ts_ls (older TypeScript) |
 | Format (`<M-F>`) | gofumpt+goimports, csharpier, rustfmt, clang-format, black+ruff, prettier |
 | Debug | delve, netcoredbg, codelldb (Rust and C/C++), debugpy, js-debug |
 | Tests | neotest: neotest-golang, neotest-vstest, rustaceanvim, neotest-ctest (CMake/CTest), neotest-python (pytest), neotest-jest / neotest-vitest |
@@ -64,11 +70,12 @@ binaries, CMake executables, npm scripts, the current file...), plus any
 - Git — `winget install Git.Git`
 - MSVC C/C++ compiler — `winget install Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`
 - CMake — `winget install Kitware.CMake`
+- LLVM (clang) — optional, for "Build and debug current file" in C/C++ outside a Developer shell — `winget install -e --id LLVM.LLVM`
 - Node.js LTS + npm — `winget install OpenJS.NodeJS.LTS`
 - ripgrep — `winget install BurntSushi.ripgrep.MSVC`
 - A Nerd Font — `winget install DEVCOM.JetBrainsMonoNerdFont`, then set it in your terminal
 - `curl`, `tar`, PowerShell 5.1 — already in Windows 10/11, nothing to do
-- tree-sitter CLI — no good winget package, get it from Mason: `:MasonInstall tree-sitter-cli`
+- tree-sitter CLI — nothing to do, Mason installs it (on every OS)
 
 Language toolchains (each only for its language):
 
@@ -79,14 +86,39 @@ Language toolchains (each only for its language):
 - `fd` — faster Telescope `find_files` — `winget install sharkdp.fd`
 - VS Code — `<leader>gd` opens the cwd in it — `winget install Microsoft.VisualStudioCode`
 
+## Linux (Ubuntu / Debian)
+
+Ubuntu's `neovim` package is too old. Get the release build:
+
+```
+curl -fLO https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz
+sudo tar xzf nvim-linux-x86_64.tar.gz -C /opt && sudo ln -sf /opt/nvim-linux-x86_64/bin/nvim /usr/local/bin/nvim
+sudo apt install -y git build-essential curl unzip ripgrep xclip   # wl-clipboard on Wayland
+```
+
+Language toolchains (each only for its language):
+
+- Python — `sudo apt install -y python3 python3-venv python3-pip` (`python3-venv` is
+  what Mason needs for debugpy, black and ruff; Ubuntu leaves it out)
+- Node.js 20+ — TypeScript/JS, and the Python/HTML/CSS language servers. Ubuntu's
+  `nodejs` is too old: `curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash - && sudo apt install -y nodejs`, or mise
+- Go — `sudo apt install -y golang-go`, or mise
+- Rust — `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`
+- .NET — Microsoft's build: `curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel LTS`,
+  then add `~/.dotnet` to `PATH` and set `DOTNET_ROOT=$HOME/.dotnet`. Not apt's
+  `dotnet-sdk-*`: like Arch's it is built from source, and netcoredbg can't debug on it.
+- C/C++ — `build-essential` above, plus `cmake`
+- `fd-find` — faster Telescope `find_files`
+
 ## Linux (Arch)
 
 ```
 sudo pacman -S --needed neovim git gcc make cmake nodejs npm ripgrep unzip \
-  tree-sitter-cli ttf-jetbrains-mono-nerd wl-clipboard
+  ttf-jetbrains-mono-nerd wl-clipboard
 ```
 
-- `neovim` must be 0.12+. If the repo version is older, use `neovim-git` from the AUR.
+- `neovim` must be 0.12+. If your mirror doesn't have a new enough one yet, use the
+  release build (see Ubuntu above) or `mise use -g neovim@latest`.
 - `gcc` and `make` come with `base-devel` if you already have it. Only those two
   matter here — gcc compiles treesitter parsers, and gcc plus `cmake` build
   telescope-fzf-native.

@@ -46,10 +46,7 @@ local function run_steps(title, steps)
   local output = {}
   for _, step in ipairs(steps) do
     local out = system(step.cmd, step.cwd)
-    vim.list_extend(
-      output,
-      vim.split((out.stdout or "") .. (out.stderr or ""), "\n", { trimempty = true })
-    )
+    vim.list_extend(output, vim.split((out.stdout or "") .. (out.stderr or ""), "\n", { trimempty = true }))
     if out.code ~= 0 then
       vim.fn.setqflist({}, " ", { title = title, lines = output, efm = vim.o.errorformat })
       notify(title .. " failed (see quickfix)", vim.log.levels.ERROR)
@@ -77,8 +74,14 @@ local function cmake_steps(root)
       },
       cwd = root,
     })
+    -- Ninja when available: single-config, and the Visual Studio generator CMake picks by
+    -- default on Windows ignores CMAKE_EXPORT_COMPILE_COMMANDS (clangd needs it).
+    if vim.fn.executable("ninja") == 1 then
+      vim.list_extend(steps[1].cmd, { "-G", "Ninja" })
+    end
   end
-  table.insert(steps, { cmd = { "cmake", "--build", build, "--parallel" }, cwd = root })
+  -- --config is for multi-config generators (Visual Studio, Xcode); others ignore it
+  table.insert(steps, { cmd = { "cmake", "--build", build, "--parallel", "--config", "Debug" }, cwd = root })
   return steps
 end
 
@@ -88,7 +91,13 @@ function M.cmake_build_sync(root)
   return run_steps("cmake --build", cmake_steps(root))
 end
 
-local function is_elf(path)
+local is_windows = vim.fn.has("win32") == 1
+
+--- A native program: .exe on Windows, otherwise an ELF / Mach-O file (not a script).
+local function is_program(path)
+  if is_windows then
+    return path:lower():match("%.exe$") ~= nil
+  end
   local f = io.open(path, "rb")
   if not f then
     return false
@@ -96,9 +105,12 @@ local function is_elf(path)
   local magic = f:read(4)
   f:close()
   return magic == "\127ELF"
+    or magic == "\207\250\237\254" -- Mach-O 64-bit (cf fa ed fe)
+    or magic == "\206\250\237\254" -- Mach-O 32-bit
+    or magic == "\202\254\186\190" -- universal binary (ca fe ba be)
 end
 
---- Executables under dir (ELF with the exec bit), skipping CMake internals and dependencies.
+--- Programs under dir, skipping CMake internals and dependencies.
 local function find_executables(dir, depth)
   local found = {}
   for name, type in
@@ -113,9 +125,10 @@ local function find_executables(dir, depth)
     local path = vim.fs.joinpath(dir, name)
     if
       type == "file"
-      and vim.fn.executable(path) == 1
-      and is_elf(path)
+      and (is_windows or vim.fn.executable(path) == 1)
+      and is_program(path)
       and not name:match("%.so[%.%d]*$")
+      and not name:match("%.dylib$")
     then
       table.insert(found, path)
     end
@@ -205,22 +218,38 @@ function M.dap_configs(bufnr)
     table.insert(
       configs,
       launch("C/C++: Build and debug current file", function()
-        local compiler = ft == "cpp" and (vim.fn.executable("g++") == 1 and "g++" or "clang++")
-          or (vim.fn.executable("gcc") == 1 and "gcc" or "clang")
-        local out = vim.fn.fnamemodify(file, ":r")
-        notify(("Compiling %s with %s…"):format(vim.fs.basename(file), compiler))
-        local std = ft == "cpp" and "-std=c++20" or "-std=c17"
-        if
-          not run_steps(
-            compiler,
-            {
-              {
-                cmd = { compiler, "-g", "-O0", "-Wall", std, file, "-o", out },
-                cwd = vim.fs.dirname(file),
-              },
-            }
+        local function first(list)
+          for _, c in ipairs(list) do
+            if vim.fn.executable(c) == 1 then
+              return c
+            end
+          end
+        end
+        -- gcc/clang first (codelldb reads their debug info best); on Windows, MSVC's cl when
+        -- run from a Developer shell
+        local compiler = ft == "cpp" and first({ "g++", "clang++", "c++", "cl" })
+          or first({ "gcc", "clang", "cc", "cl" })
+        if not compiler then
+          notify(
+            "No C/C++ compiler on PATH. "
+              .. (
+                is_windows and "Install LLVM (winget install -e --id LLVM.LLVM) or use a Developer shell" or "See :Tools"
+              ),
+            vim.log.levels.ERROR
           )
-        then
+          return nil
+        end
+        local out = vim.fn.fnamemodify(file, ":r") .. (is_windows and ".exe" or "")
+        notify(("Compiling %s with %s…"):format(vim.fs.basename(file), compiler))
+        local cmd
+        if compiler == "cl" then
+          cmd =
+            { "cl", "/nologo", "/Zi", "/Od", "/EHsc", ft == "cpp" and "/std:c++20" or "/std:c17", file, "/Fe:" .. out }
+        else
+          local std = ft == "cpp" and "-std=c++20" or "-std=c17"
+          cmd = { compiler, "-g", "-O0", "-Wall", std, file, "-o", out }
+        end
+        if not run_steps(compiler, { { cmd = cmd, cwd = vim.fs.dirname(file) } }) then
           return nil
         end
         return out, vim.fs.dirname(file)

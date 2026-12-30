@@ -25,17 +25,14 @@ local function dotnet_content(root)
     local project = dotnet.inspect(path)
     if project.runnable then
       local out = vim
-        .system(
-          {
-            "dotnet",
-            "msbuild",
-            path,
-            "-p:Configuration=Debug",
-            "-getProperty:TargetPath",
-            "-getProperty:TargetFrameworks",
-          },
-          { text = true, cwd = project.dir }
-        )
+        .system({
+          "dotnet",
+          "msbuild",
+          path,
+          "-p:Configuration=Debug",
+          "-getProperty:TargetPath",
+          "-getProperty:TargetFrameworks",
+        }, { text = true, cwd = project.dir })
         :wait()
       local ok, decoded = pcall(vim.json.decode, out.stdout or "")
       local props = ok and type(decoded) == "table" and decoded.Properties or {}
@@ -65,8 +62,7 @@ local function dotnet_content(root)
       for _, p in ipairs(profiles) do
         local env, args, cwd = dotnet.profile_settings(project, p.profile)
         table.insert(configs, {
-          name = p.name and ("C#: %s (%s)"):format(project.name, p.name)
-            or ("C#: " .. project.name),
+          name = p.name and ("C#: %s (%s)"):format(project.name, p.name) or ("C#: " .. project.name),
           type = "coreclr",
           request = "launch",
           preLaunchTask = label,
@@ -225,8 +221,7 @@ local function merge_file(path, key, items, id, header)
     local ok, decoded = pcall(vim.json.decode, text)
     if not ok or type(decoded) ~= "table" then
       notify(
-        vim.fs.basename(path)
-          .. " has comments or is not plain JSON, so it was not changed. Opening it.",
+        vim.fs.basename(path) .. " has comments or is not plain JSON, so it was not changed. Opening it.",
         vim.log.levels.WARN
       )
       vim.cmd.edit(vim.fn.fnameescape(path))
@@ -286,11 +281,7 @@ local function node_content(root)
   if f then
     f:close()
   end
-  local scripts = ok
-      and type(pkg) == "table"
-      and type(pkg.scripts) == "table"
-      and vim.tbl_keys(pkg.scripts)
-    or {}
+  local scripts = ok and type(pkg) == "table" and type(pkg.scripts) == "table" and vim.tbl_keys(pkg.scripts) or {}
   table.sort(scripts)
   for _, script in ipairs(scripts) do
     table.insert(configs, {
@@ -303,15 +294,12 @@ local function node_content(root)
       skipFiles = { "<node_internals>/**" },
     })
   end
-  table.insert(
-    configs,
-    {
-      name = "Node: Attach to process",
-      type = "node",
-      request = "attach",
-      processId = "${command:pickProcess}",
-    }
-  )
+  table.insert(configs, {
+    name = "Node: Attach to process",
+    type = "node",
+    request = "attach",
+    processId = "${command:pickProcess}",
+  })
   return configs
 end
 
@@ -319,13 +307,22 @@ end
 -- lua/overseer/vscode/provider/cppbuild.lua. "lldb" is CodeLLDB's type name in VS Code and an
 -- alias of the codelldb adapter here.
 local function c_content()
+  local is_windows = vim.fn.has("win32") == 1
+  local exe = is_windows and ".exe" or ""
+  local cc = "cc"
+  for _, c in ipairs({ "cc", "gcc", "clang" }) do
+    if vim.fn.executable(c) == 1 then
+      cc = c
+      break
+    end
+  end
   local configs = {
     {
       name = "C/C++: Build and debug active file",
       type = "lldb",
       request = "launch",
       preLaunchTask = "C/C++: build active file",
-      program = "${fileDirname}/${fileBasenameNoExtension}",
+      program = "${fileDirname}/${fileBasenameNoExtension}" .. exe,
       args = {},
       cwd = "${fileDirname}",
     },
@@ -340,8 +337,8 @@ local function c_content()
     {
       label = "C/C++: build active file",
       type = "cppbuild",
-      command = "cc",
-      args = { "-g", "-O0", "-Wall", "${file}", "-o", "${fileDirname}/${fileBasenameNoExtension}" },
+      command = cc,
+      args = { "-g", "-O0", "-Wall", "${file}", "-o", "${fileDirname}/${fileBasenameNoExtension}" .. exe },
       options = { cwd = "${fileDirname}" },
       problemMatcher = { "$gcc" },
       group = { kind = "build", isDefault = true },
@@ -361,8 +358,7 @@ local GENERATORS = {
   c = c_content,
 }
 
-local JS_FT =
-  { javascript = true, typescript = true, javascriptreact = true, typescriptreact = true }
+local JS_FT = { javascript = true, typescript = true, javascriptreact = true, typescriptreact = true }
 
 --- Languages this workspace has, for the current buffer first.
 local function detect(bufnr, root)
@@ -414,19 +410,12 @@ function M.create(lang)
   local launch_path = vim.fs.joinpath(root, ".vscode", "launch.json")
   local configs, tasks = GENERATORS[lang](root)
 
-  local ok, added =
-    merge_file(launch_path, "configurations", configs, "name", { version = "0.2.0" })
+  local ok, added = merge_file(launch_path, "configurations", configs, "name", { version = "0.2.0" })
   if not ok then
     return
   end
   if tasks and #tasks > 0 then
-    merge_file(
-      vim.fs.joinpath(root, ".vscode", "tasks.json"),
-      "tasks",
-      tasks,
-      "label",
-      { version = "2.0.0" }
-    )
+    merge_file(vim.fs.joinpath(root, ".vscode", "tasks.json"), "tasks", tasks, "label", { version = "2.0.0" })
   end
   notify(("Wrote %s (%d new configurations)"):format(vim.fs.relpath(root, launch_path), added))
   vim.cmd.edit(vim.fn.fnameescape(launch_path))

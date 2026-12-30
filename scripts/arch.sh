@@ -21,7 +21,6 @@ pkgs=(
     npm
     ripgrep
     unzip
-    tree-sitter-cli
     ttf-jetbrains-mono-nerd
 )
 
