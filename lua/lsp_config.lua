@@ -62,6 +62,73 @@ vim.api.nvim_create_autocmd("ColorScheme", {
   desc = "Colored undercurl for diagnostics",
 })
 
+-- Rename (grn) saves what it changes. Neovim's default applies the edit to every affected file
+-- and leaves each one open and unsaved. This writes every file the rename touched and closes
+-- the buffers it had to open, so only the files you already had open stay open. A file that
+-- already had unsaved edits of yours is left unsaved, so those edits aren't written by surprise.
+vim.lsp.handlers["textDocument/rename"] = function(err, result, ctx)
+  if err then
+    vim.notify("Rename failed: " .. (err.message or tostring(err)), vim.log.levels.ERROR)
+    return
+  end
+  if not result then
+    vim.notify("Language server couldn't provide rename result", vim.log.levels.INFO)
+    return
+  end
+  local client = assert(vim.lsp.get_client_by_id(ctx.client_id))
+  local to_buf = (vim.uri and vim.uri.to_buf) or vim.uri_to_bufnr
+
+  local uris = {}
+  for uri in pairs(result.changes or {}) do
+    uris[#uris + 1] = uri
+  end
+  for _, change in ipairs(result.documentChanges or {}) do
+    if change.textDocument then
+      uris[#uris + 1] = change.textDocument.uri
+    elseif change.kind == "rename" then
+      uris[#uris + 1] = change.newUri
+    end
+  end
+
+  local before = {}
+  for _, uri in ipairs(uris) do
+    local b = to_buf(uri)
+    before[uri] = { was_loaded = vim.api.nvim_buf_is_loaded(b), was_modified = vim.bo[b].modified }
+  end
+
+  vim.lsp.util.apply_workspace_edit(result, client.offset_encoding)
+
+  local saved, skipped, seen = 0, {}, {}
+  for _, uri in ipairs(uris) do
+    local b = to_buf(uri)
+    if not seen[b] and vim.api.nvim_buf_is_valid(b) then
+      seen[b] = true
+      local was = before[uri] or {}
+      if was.was_modified then
+        skipped[#skipped + 1] = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":~:.")
+      elseif vim.bo[b].modified then
+        local ok = pcall(vim.api.nvim_buf_call, b, function()
+          vim.cmd("silent update")
+        end)
+        if ok then
+          saved = saved + 1
+          if not was.was_loaded and #vim.fn.win_findbuf(b) == 0 then
+            pcall(vim.api.nvim_buf_delete, b, {})
+          end
+        else
+          skipped[#skipped + 1] = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":~:.")
+        end
+      end
+    end
+  end
+
+  local msg = ("Renamed: saved %d file%s"):format(saved, saved == 1 and "" or "s")
+  if #skipped > 0 then
+    msg = msg .. "; not saved (had unsaved edits): " .. table.concat(skipped, ", ")
+  end
+  vim.notify(msg, #skipped > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
+end
+
 require("utils.signature").setup()
 
 -- K: value popup while debugging, LSP hover otherwise (utils/debug_hover.lua). Set after
